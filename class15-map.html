@@ -1,0 +1,722 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>15班同学分布图</title>
+    <!-- 外部资源 -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://cdn.jsdelivr.net/npm/font-awesome@4.7.0/css/font-awesome.min.css" rel="stylesheet">
+    <!-- 百度地图API（已填入用户提供的AK） -->
+    <script type="text/javascript" src="https://api.map.baidu.com/api?v=3.0&ak=EJ9QgfUS1aUPnQ1pLsL2eYfcJZPpmw9T"></script>
+    
+    <!-- Tailwind配置 -->
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    colors: {
+                        primary: '#4F46E5',
+                        secondary: '#10B981',
+                        accent: '#F59E0B',
+                    },
+                }
+            }
+        }
+    </script>
+    
+    <style type="text/tailwindcss">
+        @layer utilities {
+            .content-auto {
+                content-visibility: auto;
+            }
+            .map-container {
+                height: calc(100vh - 60px);
+            }
+            .card-hover {
+                transition: all 0.3s ease;
+            }
+            .card-hover:hover {
+                transform: translateY(-2px);
+                box-shadow: 0 6px 12px rgba(0,0,0,0.1);
+            }
+            .modal-transition {
+                transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+            }
+        }
+    </style>
+</head>
+<body class="bg-gray-50 font-sans">
+    <!-- 顶部导航 -->
+    <header class="bg-white shadow-sm fixed top-0 left-0 right-0 z-50">
+        <div class="container mx-auto px-4 py-3 flex items-center justify-between">
+            <div class="flex items-center space-x-2">
+                <i class="fa fa-map-marker text-primary text-2xl"></i>
+                <h1 class="text-xl font-bold text-primary">15班同学分布图</h1>
+            </div>
+            
+            <div class="flex items-center space-x-4">
+                <button id="addInfoBtn" class="bg-primary hover:bg-primary/90 text-white px-4 py-2 rounded-full text-sm flex items-center transition-all">
+                    <i class="fa fa-plus mr-2"></i>我的信息
+                </button>
+                <div id="headerAvatar" class="w-9 h-9 rounded-full overflow-hidden border-2 border-primary">
+                    <img src="https://picsum.photos/200/200?random=1" alt="用户头像" class="w-full h-full object-cover">
+                </div>
+            </div>
+        </div>
+    </header>
+
+    <!-- 主内容区 -->
+    <main class="pt-15">
+        <div class="flex flex-col md:flex-row">
+            <!-- 地图区域 -->
+            <div id="map" class="w-full md:w-2/3 map-container"></div>
+            
+            <!-- 同学列表 -->
+            <div class="w-full md:w-1/3 bg-white p-4 max-h-[calc(100vh-60px)] overflow-y-auto">
+                <!-- 统计卡片 -->
+                <div class="grid grid-cols-2 gap-4 mb-6">
+                    <div class="bg-blue-50 rounded-xl p-4 text-center">
+                        <div class="text-2xl font-bold text-primary" id="classmatesCount">0</div>
+                        <div class="text-sm text-gray-500">已加入同学</div>
+                    </div>
+                    <div class="bg-green-50 rounded-xl p-4 text-center">
+                        <div class="text-2xl font-bold text-secondary" id="citiesCount">0</div>
+                        <div class="text-sm text-gray-500">分布城市</div>
+                    </div>
+                </div>
+                
+                <!-- 搜索框 -->
+                <div class="relative mb-6">
+                    <input type="text" id="searchInput" placeholder="搜索同学或城市..." 
+                           class="w-full pl-10 pr-4 py-2 border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-primary/50">
+                    <i class="fa fa-search absolute left-3 top-1/2 transform -translate-y-1/2 text-gray-400"></i>
+                </div>
+                
+                <!-- 列表区域 -->
+                <div>
+                    <h2 class="text-lg font-bold mb-3 flex items-center">
+                        <i class="fa fa-users text-primary mr-2"></i>班级同学
+                    </h2>
+                    <div id="classmatesList" class="space-y-3">
+                        <!-- 加载状态 -->
+                        <div class="text-center py-10 text-gray-400" id="loadingState">
+                            <i class="fa fa-spinner fa-spin text-4xl mb-3"></i>
+                            <p>加载同学信息中...</p>
+                        </div>
+                        
+                        <!-- 空状态 -->
+                        <div class="text-center py-10 text-gray-400 hidden" id="emptyState">
+                            <i class="fa fa-user-o text-4xl mb-3"></i>
+                            <p>还没有同学加入，快去邀请吧</p>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </main>
+
+    <!-- 个人信息模态框 -->
+    <div id="infoModal" class="fixed inset-0 bg-black/50 z-50 flex items-center justify-center hidden">
+        <div class="bg-white rounded-xl p-6 w-full max-w-md mx-4 transform scale-95 opacity-0 modal-transition" id="modalContent">
+            <div class="flex justify-between items-center mb-4">
+                <h3 class="text-xl font-bold">填写我的信息</h3>
+                <button id="closeModal" class="text-gray-500 hover:text-gray-700">
+                    <i class="fa fa-times text-xl"></i>
+                </button>
+            </div>
+            
+            <!-- 头像上传 -->
+            <div class="mb-6">
+                <label class="block text-sm font-medium text-gray-700 mb-2">头像（可选）</label>
+                <input type="text" id="avatarUrl" placeholder="微信/QQ头像地址或图床URL" 
+                       class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary focus:border-primary">
+                <p class="text-xs text-gray-500 mt-1">获取方式：右键头像 → 复制图片地址</p>
+            </div>
+            
+            <form id="infoForm">
+                <div class="mb-4">
+                    <label for="name" class="block text-sm font-medium text-gray-700 mb-1">姓名 <span class="text-red-500">*</span></label>
+                    <input type="text" id="name" placeholder="请输入你的姓名" 
+                           class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary focus:border-primary">
+                    <p class="text-xs text-red-500 hidden" id="nameError">请填写姓名</p>
+                </div>
+                
+                <div class="mb-4">
+                    <label for="city" class="block text-sm font-medium text-gray-700 mb-1">所在城市 <span class="text-red-500">*</span></label>
+                    <input type="text" id="city" placeholder="例如：北京、上海" 
+                           class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary focus:border-primary">
+                    <p class="text-xs text-red-500 hidden" id="cityError">请填写所在城市</p>
+                </div>
+                
+                <div class="mb-4">
+                    <label for="address" class="block text-sm font-medium text-gray-700 mb-1">详细地址（可选）</label>
+                    <input type="text" id="address" placeholder="例如：海淀区中关村" 
+                           class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary focus:border-primary">
+                </div>
+                
+                <div class="mb-4">
+                    <label for="job" class="block text-sm font-medium text-gray-700 mb-1">工作/学习单位（可选）</label>
+                    <input type="text" id="job" placeholder="例如：XX公司 / XX大学" 
+                           class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary focus:border-primary">
+                </div>
+                
+                <div class="mb-4">
+                    <label for="contact" class="block text-sm font-medium text-gray-700 mb-1">联系方式（可选）</label>
+                    <input type="text" id="contact" placeholder="微信/电话，方便同学联系" 
+                           class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary focus:border-primary">
+                </div>
+                
+                <div class="bg-yellow-50 p-3 rounded-lg mb-6 text-sm text-gray-700">
+                    <i class="fa fa-info-circle text-yellow-500 mr-2"></i>
+                    提交后请复制内容到共享表格：<a href="#" id="sheetLink" class="text-primary underline" target="_blank">点击打开</a>
+                </div>
+                
+                <button type="submit" class="w-full bg-primary hover:bg-primary/90 text-white py-3 rounded-lg transition-colors">
+                    生成提交内容
+                </button>
+            </form>
+        </div>
+    </div>
+
+    <!-- 同学详情模态框 -->
+    <div id="detailModal" class="fixed inset-0 bg-black/50 z-50 flex items-center justify-center hidden">
+        <div class="bg-white rounded-xl p-6 w-full max-w-md mx-4 transform scale-95 opacity-0 modal-transition" id="detailContent">
+            <div class="flex justify-between items-center mb-4">
+                <h3 class="text-xl font-bold" id="detailTitle">同学信息</h3>
+                <button id="closeDetailModal" class="text-gray-500 hover:text-gray-700">
+                    <i class="fa fa-times text-xl"></i>
+                </button>
+            </div>
+            
+            <div class="text-center mb-6">
+                <div class="w-24 h-24 rounded-full overflow-hidden mx-auto mb-3 border-4 border-primary/20">
+                    <img id="detailAvatar" src="https://picsum.photos/200/200?random=1" alt="同学头像" class="w-full h-full object-cover">
+                </div>
+                <div class="text-2xl font-bold" id="detailName"></div>
+                <div class="text-xs text-gray-500 mt-1" id="detailUpdateTime"></div>
+            </div>
+            
+            <div class="space-y-4 mb-6">
+                <div class="flex items-start">
+                    <div class="w-10 h-10 rounded-full bg-blue-100 flex items-center justify-center text-primary shrink-0">
+                        <i class="fa fa-map-marker"></i>
+                    </div>
+                    <div class="ml-3">
+                        <div class="text-sm text-gray-500">所在地</div>
+                        <div id="detailLocation" class="font-medium"></div>
+                    </div>
+                </div>
+                
+                <div class="flex items-start" id="detailJobSection">
+                    <div class="w-10 h-10 rounded-full bg-green-100 flex items-center justify-center text-secondary shrink-0">
+                        <i class="fa fa-briefcase"></i>
+                    </div>
+                    <div class="ml-3">
+                        <div class="text-sm text-gray-500">工作/学习</div>
+                        <div id="detailJob" class="font-medium"></div>
+                    </div>
+                </div>
+                
+                <div class="flex items-start" id="detailContactSection">
+                    <div class="w-10 h-10 rounded-full bg-purple-100 flex items-center justify-center text-purple-600 shrink-0">
+                        <i class="fa fa-mobile"></i>
+                    </div>
+                    <div class="ml-3">
+                        <div class="text-sm text-gray-500">联系方式</div>
+                        <div id="detailContact" class="font-medium"></div>
+                    </div>
+                </div>
+            </div>
+            
+            <div class="flex space-x-3">
+                <button id="greetBtn" class="flex-1 bg-gray-100 hover:bg-gray-200 text-gray-700 py-3 rounded-lg transition-colors flex items-center justify-center">
+                    <i class="fa fa-handshake-o mr-2"></i>打招呼
+                </button>
+                <button id="locateBtn" class="flex-1 bg-primary hover:bg-primary/90 text-white py-3 rounded-lg transition-colors flex items-center justify-center">
+                    <i class="fa fa-map mr-2"></i>看位置
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- 提交结果模态框 -->
+    <div id="resultModal" class="fixed inset-0 bg-black/50 z-50 flex items-center justify-center hidden">
+        <div class="bg-white rounded-xl p-6 w-full max-w-md mx-4 transform scale-95 opacity-0 modal-transition" id="resultContent">
+            <div class="text-center mb-4">
+                <div class="w-16 h-16 rounded-full bg-green-100 flex items-center justify-center mx-auto mb-4">
+                    <i class="fa fa-check text-2xl text-green-500"></i>
+                </div>
+                <h3 class="text-xl font-bold">内容已生成</h3>
+                <p class="text-gray-500 mt-2">复制以下内容到共享表格</p>
+            </div>
+            
+            <div class="bg-gray-50 p-4 rounded-lg mb-4 text-sm font-mono" id="resultText"></div>
+            
+            <button id="copyBtn" class="w-full bg-primary hover:bg-primary/90 text-white py-2 rounded-lg transition-colors mb-2">
+                <i class="fa fa-copy mr-2"></i>复制内容
+            </button>
+            
+            <button id="closeResultBtn" class="w-full bg-gray-100 hover:bg-gray-200 text-gray-700 py-2 rounded-lg transition-colors">
+                关闭
+            </button>
+        </div>
+    </div>
+
+    <!-- 移动端邀请按钮 -->
+    <button id="inviteBtn" class="md:hidden fixed bottom-6 right-6 bg-accent hover:bg-accent/90 text-white w-14 h-14 rounded-full shadow-lg flex items-center justify-center text-2xl transition-all z-40">
+        <i class="fa fa-user-plus"></i>
+    </button>
+
+    <script>
+        // 配置共享表格链接（请替换为你的腾讯文档表格链接）
+        const SHEET_URL = "https://docs.qq.com/sheet/请替换为你的表格ID";
+        
+        // 全局变量
+        let classmates = [];
+        let currentUser = JSON.parse(localStorage.getItem('class15_user')) || null;
+        let map;
+        let markers = [];
+        const CACHE_KEY = 'class15_cache';
+        const CACHE_EXPIRE = 30 * 60 * 1000; // 缓存30分钟
+        
+        // DOM元素
+        const elements = {
+            headerAvatar: document.querySelector('#headerAvatar img'),
+            classmatesCount: document.getElementById('classmatesCount'),
+            citiesCount: document.getElementById('citiesCount'),
+            classmatesList: document.getElementById('classmatesList'),
+            loadingState: document.getElementById('loadingState'),
+            emptyState: document.getElementById('emptyState'),
+            sheetLink: document.getElementById('sheetLink'),
+            searchInput: document.getElementById('searchInput')
+        };
+        
+        // 初始化表格链接
+        elements.sheetLink.href = SHEET_URL;
+        
+        // 工具函数：字符串转哈希（生成头像随机数）
+        function stringToHash(str) {
+            let hash = 0;
+            for (let i = 0; i < str.length; i++) {
+                hash = str.charCodeAt(i) + ((hash << 5) - hash);
+            }
+            return Math.abs(hash);
+        }
+        
+        // 初始化地图
+        function initMap() {
+            // 检查地图加载状态
+            if (typeof BMap === 'undefined') {
+                elements.loadingState.innerHTML = `
+                    <i class="fa fa-exclamation-triangle text-4xl mb-3 text-red-500"></i>
+                    <p>地图加载失败，请检查网络</p>
+                `;
+                return;
+            }
+            
+            // 创建地图实例
+            map = new BMap.Map("map");
+            const centerPoint = new BMap.Point(105.000, 35.861); // 中国中心点
+            map.centerAndZoom(centerPoint, 5);
+            map.enableScrollWheelZoom(true);
+            
+            // 添加控件
+            map.addControl(new BMap.NavigationControl());
+            map.addControl(new BMap.GeolocationControl());
+            
+            // 加载数据
+            loadCachedData();
+            loadSheetData();
+            
+            // 加载当前用户信息
+            if (currentUser) {
+                elements.headerAvatar.src = currentUser.avatar || `https://picsum.photos/200/200?random=${stringToHash(currentUser.name)}`;
+            }
+        }
+        
+        // 加载缓存数据
+        function loadCachedData() {
+            const cached = localStorage.getItem(CACHE_KEY);
+            if (cached) {
+                const { data, time } = JSON.parse(cached);
+                if (Date.now() - time < CACHE_EXPIRE) {
+                    classmates = data;
+                    renderClassmates();
+                    updateMarkers();
+                    updateStats();
+                }
+            }
+        }
+        
+        // 保存数据到缓存
+        function saveToCache(data) {
+            localStorage.setItem(CACHE_KEY, JSON.stringify({
+                data,
+                time: Date.now()
+            }));
+        }
+        
+        // 从表格加载数据（模拟，实际需替换为真实接口）
+        function loadSheetData() {
+            // 模拟数据（实际使用时替换为真实表格数据）
+            const mockData = [
+                {
+                    "姓名": "张三",
+                    "所在城市": "北京",
+                    "详细地址": "海淀区",
+                    "工作单位": "北京科技大学",
+                    "联系方式": "zhangsan123",
+                    "头像URL": "https://picsum.photos/200/200?random=10",
+                    "更新时间": "2023-10-01"
+                },
+                {
+                    "姓名": "李四",
+                    "所在城市": "上海",
+                    "详细地址": "浦东新区",
+                    "工作单位": "上海计算机研究所",
+                    "联系方式": "",
+                    "头像URL": "https://picsum.photos/200/200?random=20",
+                    "更新时间": "2023-10-02"
+                }
+            ];
+            
+            // 格式化数据
+            classmates = mockData.map(item => ({
+                id: item.姓名 + item.所在城市,
+                name: item.姓名,
+                city: item.所在城市,
+                address: item.详细地址,
+                job: item.工作单位,
+                contact: item.联系方式,
+                avatar: item.头像URL,
+                updateTime: item.更新时间,
+                isCurrentUser: currentUser && currentUser.name === item.姓名
+            }));
+            
+            // 更新界面
+            saveToCache(classmates);
+            renderClassmates();
+            updateMarkers();
+            updateStats();
+            elements.loadingState.classList.add('hidden');
+            if (classmates.length === 0) elements.emptyState.classList.remove('hidden');
+        }
+        
+        // 渲染同学列表
+        function renderClassmates(filter = '') {
+            elements.classmatesList.innerHTML = '';
+            
+            if (classmates.length === 0) {
+                elements.emptyState.classList.remove('hidden');
+                return;
+            }
+            
+            elements.emptyState.classList.add('hidden');
+            
+            // 筛选逻辑
+            const filtered = classmates.filter(item => 
+                item.name.includes(filter) || item.city.includes(filter)
+            );
+            
+            if (filtered.length === 0) {
+                elements.classmatesList.innerHTML = `
+                    <div class="text-center py-6 text-gray-500">
+                        <i class="fa fa-search-minus mb-2"></i>
+                        <p>未找到匹配的同学</p>
+                    </div>
+                `;
+                return;
+            }
+            
+            // 渲染列表项
+            filtered.forEach(item => {
+                const el = document.createElement('div');
+                el.className = 'flex items-center p-3 border border-gray-100 rounded-lg card-hover cursor-pointer';
+                el.innerHTML = `
+                    <div class="w-12 h-12 rounded-full overflow-hidden mr-3 flex-shrink-0">
+                        <img src="${item.avatar || `https://picsum.photos/200/200?random=${stringToHash(item.name)}`}" 
+                             alt="${item.name}" class="w-full h-full object-cover">
+                    </div>
+                    <div class="flex-1 min-w-0">
+                        <div class="flex items-center">
+                            <h3 class="font-medium text-gray-900 truncate">${item.name}</h3>
+                            ${item.isCurrentUser ? '<span class="ml-2 text-xs bg-primary/10 text-primary px-2 py-0.5 rounded">我</span>' : ''}
+                        </div>
+                        <p class="text-sm text-gray-500 truncate">${item.city}${item.address ? ' · ' + item.address : ''}</p>
+                    </div>
+                    <i class="fa fa-angle-right text-gray-400"></i>
+                `;
+                el.onclick = () => showDetail(item);
+                elements.classmatesList.appendChild(el);
+            });
+        }
+        
+        // 更新地图标记
+        function updateMarkers() {
+            // 清除现有标记
+            markers.forEach(marker => map.removeOverlay(marker));
+            markers = [];
+            
+            const bounds = new BMap.Bounds(); // 用于计算视野范围
+            
+            classmates.forEach(item => {
+                if (!item.city) return;
+                
+                // 地址解析
+                const geocoder = new BMap.Geocoder();
+                geocoder.getPoint(item.city + (item.address || ''), point => {
+                    if (point) {
+                        bounds.extend(point);
+                        
+                        // 创建图标
+                        const icon = new BMap.Icon(
+                            item.avatar || `https://picsum.photos/200/200?random=${stringToHash(item.name)}`,
+                            new BMap.Size(40, 40),
+                            { anchor: new BMap.Size(20, 40) }
+                        );
+                        
+                        // 创建标记
+                        const marker = new BMap.Marker(point, { icon });
+                        map.addOverlay(marker);
+                        markers.push(marker);
+                        
+                        // 当前用户标记特殊处理
+                        if (item.isCurrentUser) {
+                            const label = new BMap.Label('我', { offset: new BMap.Size(0, -40) });
+                            label.setStyle({
+                                backgroundColor: '#4F46E5',
+                                color: 'white',
+                                border: 'none',
+                                padding: '2px 6px',
+                                borderRadius: '4px'
+                            });
+                            marker.setLabel(label);
+                        }
+                        
+                        // 点击标记显示详情
+                        marker.addEventListener('click', () => showDetail(item));
+                        
+                        // 调整地图视野
+                        if (markers.length === classmates.filter(c => c.city).length && markers.length > 0) {
+                            map.setViewport(bounds);
+                        }
+                    } else {
+                        console.warn(`无法解析地址: ${item.city}`);
+                    }
+                }, item.city);
+            });
+        }
+        
+        // 更新统计数据
+        function updateStats() {
+            elements.classmatesCount.textContent = classmates.length;
+            const cities = new Set(classmates.map(item => item.city).filter(Boolean));
+            elements.citiesCount.textContent = cities.size;
+        }
+        
+        // 显示同学详情
+        function showDetail(item) {
+            document.getElementById('detailTitle').textContent = `${item.name} 的信息`;
+            document.getElementById('detailName').textContent = item.name;
+            document.getElementById('detailAvatar').src = item.avatar || `https://picsum.photos/200/200?random=${stringToHash(item.name)}`;
+            document.getElementById('detailLocation').textContent = `${item.city}${item.address ? ' · ' + item.address : ''}`;
+            document.getElementById('detailUpdateTime').textContent = `更新于 ${item.updateTime}`;
+            
+            // 工作信息
+            const jobSection = document.getElementById('detailJobSection');
+            if (item.job) {
+                document.getElementById('detailJob').textContent = item.job;
+                jobSection.classList.remove('hidden');
+            } else {
+                jobSection.classList.add('hidden');
+            }
+            
+            // 联系方式
+            const contactSection = document.getElementById('detailContactSection');
+            if (item.contact) {
+                document.getElementById('detailContact').textContent = item.contact;
+                contactSection.classList.remove('hidden');
+            } else {
+                contactSection.classList.add('hidden');
+            }
+            
+            // 显示模态框
+            const modal = document.getElementById('detailModal');
+            const content = document.getElementById('detailContent');
+            modal.classList.remove('hidden');
+            setTimeout(() => {
+                content.classList.remove('scale-95', 'opacity-0');
+                content.classList.add('scale-100', 'opacity-100');
+            }, 10);
+            
+            // 定位按钮事件
+            document.getElementById('locateBtn').onclick = () => {
+                const point = markers.find(m => {
+                    return classmates.find(c => c.id === item.id);
+                })?.getPosition();
+                if (point) {
+                    map.centerAndZoom(point, 12);
+                }
+                closeDetailModal();
+            };
+            
+            // 打招呼按钮事件
+            document.getElementById('greetBtn').onclick = () => {
+                alert(`已向 ${item.name} 发送打招呼请求`);
+                closeDetailModal();
+            };
+        }
+        
+        // 关闭详情模态框
+        function closeDetailModal() {
+            const modal = document.getElementById('detailModal');
+            const content = document.getElementById('detailContent');
+            content.classList.remove('scale-100', 'opacity-100');
+            content.classList.add('scale-95', 'opacity-0');
+            setTimeout(() => modal.classList.add('hidden'), 300);
+        }
+        
+        // 表单验证
+        function validateForm() {
+            let valid = true;
+            const name = document.getElementById('name').value.trim();
+            const city = document.getElementById('city').value.trim();
+            
+            if (!name) {
+                document.getElementById('nameError').classList.remove('hidden');
+                valid = false;
+            } else {
+                document.getElementById('nameError').classList.add('hidden');
+            }
+            
+            if (!city) {
+                document.getElementById('cityError').classList.remove('hidden');
+                valid = false;
+            } else {
+                document.getElementById('cityError').classList.add('hidden');
+            }
+            
+            return valid;
+        }
+        
+        // 事件监听
+        document.addEventListener('DOMContentLoaded', () => {
+            // 初始化地图
+            initMap();
+            
+            // 搜索功能
+            elements.searchInput.addEventListener('input', e => {
+                renderClassmates(e.target.value.trim());
+            });
+            
+            // 打开信息模态框
+            document.getElementById('addInfoBtn').addEventListener('click', () => {
+                const modal = document.getElementById('infoModal');
+                const content = document.getElementById('modalContent');
+                modal.classList.remove('hidden');
+                setTimeout(() => {
+                    content.classList.remove('scale-95', 'opacity-0');
+                    content.classList.add('scale-100', 'opacity-100');
+                }, 10);
+                
+                // 填充已有信息
+                if (currentUser) {
+                    document.getElementById('name').value = currentUser.name || '';
+                    document.getElementById('city').value = currentUser.city || '';
+                    document.getElementById('address').value = currentUser.address || '';
+                    document.getElementById('job').value = currentUser.job || '';
+                    document.getElementById('contact').value = currentUser.contact || '';
+                    document.getElementById('avatarUrl').value = currentUser.avatar || '';
+                }
+            });
+            
+            // 关闭信息模态框
+            document.getElementById('closeModal').addEventListener('click', () => {
+                const modal = document.getElementById('infoModal');
+                const content = document.getElementById('modalContent');
+                content.classList.remove('scale-100', 'opacity-100');
+                content.classList.add('scale-95', 'opacity-0');
+                setTimeout(() => modal.classList.add('hidden'), 300);
+            });
+            
+            // 提交信息表单
+            document.getElementById('infoForm').addEventListener('submit', e => {
+                e.preventDefault();
+                if (!validateForm()) return;
+                
+                // 收集表单数据
+                const userData = {
+                    name: document.getElementById('name').value.trim(),
+                    city: document.getElementById('city').value.trim(),
+                    address: document.getElementById('address').value.trim(),
+                    job: document.getElementById('job').value.trim(),
+                    contact: document.getElementById('contact').value.trim(),
+                    avatar: document.getElementById('avatarUrl').value.trim(),
+                    updateTime: new Date().toLocaleDateString()
+                };
+                
+                // 保存当前用户
+                currentUser = userData;
+                localStorage.setItem('class15_user', JSON.stringify(userData));
+                elements.headerAvatar.src = userData.avatar || `https://picsum.photos/200/200?random=${stringToHash(userData.name)}`;
+                
+                // 生成表格格式数据（制表符分隔）
+                const sheetData = [
+                    userData.name,
+                    userData.city,
+                    userData.address,
+                    userData.job,
+                    userData.contact,
+                    userData.avatar,
+                    userData.updateTime
+                ].join('\t');
+                
+                // 显示结果模态框
+                document.getElementById('resultText').textContent = sheetData;
+                const resultModal = document.getElementById('resultModal');
+                const resultContent = document.getElementById('resultContent');
+                resultModal.classList.remove('hidden');
+                setTimeout(() => {
+                    resultContent.classList.remove('scale-95', 'opacity-0');
+                    resultContent.classList.add('scale-100', 'opacity-100');
+                }, 10);
+                
+                // 关闭信息模态框
+                document.getElementById('closeModal').click();
+            });
+            
+            // 复制结果
+            document.getElementById('copyBtn').addEventListener('click', () => {
+                const text = document.getElementById('resultText').textContent;
+                navigator.clipboard.writeText(text).then(() => {
+                    document.getElementById('copyBtn').innerHTML = '<i class="fa fa-check mr-2"></i>已复制';
+                    setTimeout(() => {
+                        document.getElementById('copyBtn').innerHTML = '<i class="fa fa-copy mr-2"></i>复制内容';
+                    }, 2000);
+                });
+            });
+            
+            // 关闭结果模态框
+            document.getElementById('closeResultBtn').addEventListener('click', () => {
+                const modal = document.getElementById('resultModal');
+                const content = document.getElementById('resultContent');
+                content.classList.remove('scale-100', 'opacity-100');
+                content.classList.add('scale-95', 'opacity-0');
+                setTimeout(() => modal.classList.add('hidden'), 300);
+            });
+            
+            // 关闭详情模态框
+            document.getElementById('closeDetailModal').addEventListener('click', closeDetailModal);
+            
+            // 移动端邀请按钮
+            document.getElementById('inviteBtn').addEventListener('click', () => {
+                const text = `来加入15班同学分布图吧！\n查看大家的位置：${window.location.href}\n表格地址：${SHEET_URL}`;
+                navigator.clipboard.writeText(text).then(() => {
+                    alert('邀请链接已复制，快去分享给同学吧！');
+                });
+            });
+        });
+    </script>
+</body>
+</html>
